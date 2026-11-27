@@ -3,154 +3,559 @@
 \name{tmpinvi}
 \alias{tmpinvi}
 \title{Solve an interactive tabular matrix estimation problem via Convex Least
-Squares Programming (CLSP).}
+Squares Programming (CLSP)}
 \usage{
 tmpinvi(
+  ...,
   ival = NULL,
   ibounds = NULL,
   preestimation = NULL,
   postestimation = NULL,
-  update = FALSE,
-  ...
+  update = FALSE
 )
 }
 \arguments{
-\item{ival}{NULL, numeric matrix, or data.frame.
-Prior information on known cell values. If supplied and not entirely
-missing, \code{ival} is flattened and used to construct
-\code{b_val} and the corresponding identity-subset model matrix
-\code{M} internally. Missing entries (\code{NA}) are ignored.
-If all entries of \code{ival} are \code{NA}, no prior information
-is used and \code{b_val} and \code{M} are not passed to
-\code{rtmpinv::tmpinv()}.
-When \code{ival} is provided, it overrides any \code{b_val} or
-\code{M} arguments supplied through \code{...}.}
+\item{...}{Additional (named) arguments passed to
+\code{\link[rtmpinv]{tmpinv}} and, through it, to
+\code{\link[rclsp]{clsp}}, e.g. \code{b_row}, \code{b_col}, \code{S},
+\code{i}, \code{j}, \code{zero_diagonal} (\code{TRUE}, \code{FALSE} or
+\code{"exact"}), \code{reduced}, \code{sweep_limit}, \code{symmetric},
+\code{replace_value}, \code{tolerance}, \code{iteration_limit},
+\code{cond_tolerance}, \code{slack_sign}, \code{r}, \code{Z},
+\code{rcond}, \code{final}, \code{alpha}, \code{scale} and \pkg{CVXR}
+solver arguments. All arguments of \code{tmpinvi()} must be named;
+\code{...} comes first in the signature, so that \code{i}, \code{j} or
+\code{p} are not matched partially to \code{ival}, \code{ibounds} or
+the hooks.}
 
-\item{ibounds}{NULL, \code{numeric(2)}, or list of \code{numeric(2)}.
-Dynamic cell-value bounds passed to \code{tmpinv(bounds = ...)}.
-The object supplied to \code{ibounds} may be created or modified
-programmatically (for example within \code{preestimation()}).
-If a single pair \code{c(low, high)} is provided, it is applied
-uniformly to all cells. Alternatively, a list of pairs may be
-supplied to specify cell-specific bounds with others set to NA.
-When \code{ibounds} is non-NULL, it overrides any \code{bounds}
-argument supplied through \code{...}.}
+\item{ival}{\code{NULL}, numeric matrix or data.frame.
+Prior information on known cell values, an \eqn{m \times p} matrix with
+\code{NA} for the missing cells. If supplied and not entirely missing,
+\code{ival} is flattened (row-major) and used to construct \code{b_val}
+and the corresponding identity-subset model matrix \code{M}
+internally. Missing entries (\code{NA}, \code{NaN}) are ignored. If all
+entries of \code{ival} are missing, no prior information is used, and
+\code{b_val} and \code{M} are not passed to \code{rtmpinv::tmpinv()}.
+When \code{ival} is provided, it overrides any \code{b_val} or \code{M}
+arguments supplied through \code{...}. \code{ival} must not contain
+\code{Inf} and, if \code{b_row} and \code{b_col} are given, must have
+the dimensions \code{(length(b_row) * i, length(b_col) * j)}.}
 
-\item{preestimation}{NULL or function.
-A function executed prior to model estimation. If supplied,
-it is called as \code{preestimation(ival)} and may perform
-arbitrary preparatory steps, such as constructing dynamic
-bounds or modifying objects in the calling environment. The return
-value is ignored.}
+\item{ibounds}{\code{NULL}, a pair \code{c(low, high)}, a list of pairs,
+an \eqn{(m p) \times 2} matrix or a function.
+Dynamic cell-value bounds passed to \code{tmpinv(bounds = ...)}. The
+object supplied to \code{ibounds} may be created or modified
+programmatically (e.g. within \code{preestimation()}). A single pair
+\code{c(low, high)} applies to all cells; a list of \eqn{m p} pairs
+(row-major) or a matrix with one row per cell gives cell-specific
+bounds. \code{NA}, \code{NaN}, \code{NULL} (inside a list pair) and
+\eqn{\pm}\code{Inf} denote an unbounded side, and low = high fixes a
+cell. A function is called as \code{ibounds(ival)} after
+\code{preestimation()}, and its return value is used as the bounds. The
+bounds are enforced exactly by CLSP. When \code{ibounds} is not
+\code{NULL}, it overrides any \code{bounds} argument supplied through
+\code{...}.}
 
-\item{postestimation}{NULL or function.
-A function executed after model estimation. For a full model,
-it is called as \code{postestimation(model)}. For reduced
-(block-wise) models, it is called as
-\code{postestimation(model[[i]], i)} for each block index
-\code{i}. The return value is ignored.}
+\item{preestimation}{\code{NULL} or function.
+A function executed prior to model estimation. If supplied, it is
+called as \code{preestimation(ival)} and may perform arbitrary
+preparatory steps, such as constructing dynamic bounds or modifying
+objects in the calling environment. A returned matrix (or data frame)
+with the dimensions of \code{ival} replaces \code{ival}; any other
+return value is ignored. A function \code{ibounds},
+\code{preestimation} or \code{postestimation} that cannot take these
+arguments signals a \code{tmpinviError} before the estimation; an error
+signaled inside it is passed on unchanged.}
+
+\item{postestimation}{\code{NULL} or function.
+A function executed after model estimation. For a full model, it is
+called as \code{postestimation(model)}; for a reduced (block-wise)
+model, as \code{postestimation(model[[i]], i)} for each block index
+\code{i} (1-based; the block fits of the last sweep). The model is the
+fitted \code{"clsp"} object (with \code{x}, \code{status}, \code{rho},
+\code{residual}, \code{fixed}, ...), before the symmetrization and the
+replacement of \code{tmpinv()}. The return value is ignored.}
 
 \item{update}{logical scalar, default = \code{FALSE}.
-If \code{TRUE} and \code{ival} is supplied, missing entries
-(\code{NA}) in \code{ival} are replaced by the corresponding
-fitted values from \code{tmpinvi$result$x}. The updated matrix is
-returned in the \code{tmpinvi$data} component.
-If \code{FALSE}, the \code{data} component contains the fitted
-solution matrix \code{tmpinvi$result$x}.}
-
-\item{...}{Additional arguments passed to \code{rtmpinv::tmpinv()}.}
+If \code{TRUE} and \code{ival} is supplied, the missing entries
+(\code{NA}) of \code{ival} are replaced by the corresponding fitted
+values of \code{x}, and the updated matrix is returned as \code{data}.
+If \code{FALSE}, \code{data} is the fitted table \code{x}. Cells set to
+\code{replace_value} in \code{x} are carried into \code{data} only
+where \code{ival} is missing.}
 }
 \value{
-An object of class \code{"tmpinvi"} with components:
-\itemize{
-\item \code{result}: a fitted object of class \code{"tmpinv"}.
-\item \code{data}: the processed matrix (either the fitted solution
-\code{x} or the updated \code{ival}, depending on \code{update}).
+An object of class \code{"tmpinvi"}, a list with the elements
+\describe{
+\item{\code{full}}{\code{TRUE} for the full model, \code{FALSE} for the
+reduced model.}
+\item{\code{model}}{A fitted \code{"clsp"} object (full model) or a
+list of them, one per block (the fits of the last sweep; reduced
+model).}
+\item{\code{x}}{The fitted \eqn{m \times p} table: every cell comes from
+the fit, including the observed cells of \code{ival}.}
+\item{\code{data}}{The processed matrix: \code{ival} with only its
+missing entries replaced by the fitted values of \code{x} if
+\code{update = TRUE} and \code{ival} is supplied, otherwise
+\code{x}.}
+\item{\code{replaced}}{Logical \eqn{m \times p} matrix of the cells of
+\code{x} set to \code{replace_value} in \code{tmpinv()} (all
+\code{FALSE} if none).}
+\item{\code{sweeps}}{Number of block sweeps in the reduced model
+(\code{NULL} in the full model).}
+\item{\code{result}}{The fitted object of class \code{"tmpinv"}.}
+\item{\code{call}}{The matched call.}
 }
+A condition of class \code{"tmpinviError"} (see
+\code{\link{tmpinviError}}) is signaled for malformed inputs of
+\code{tmpinvi()}.
 }
 \description{
-Solve an interactive tabular matrix estimation problem via Convex Least
-Squares Programming (CLSP).
+\code{tmpinvi()} estimates the same model as \code{\link[rtmpinv]{tmpinv}},
+an allocation problem, AP (TM), of CLSP with row and column totals,
+optional known values, bounds, a zero diagonal, symmetry or reduced
+blocks. It adds four options for interactive and repeated use: prior cell
+information (\code{ival}), dynamic bounds (\code{ibounds}), pre- and
+post-estimation hooks and the completion of \code{ival} by the estimate
+(\code{update}). Bounds on the cells are enforced exactly by CLSP; the
+totals and the known cell values are fitted in least squares.
 }
+\details{
+A call of \code{tmpinvi()} performs the following steps:
+\enumerate{
+\item \code{ival} is converted to a numeric matrix and checked (2-D, no
+\code{Inf} and, if \code{b_row} and \code{b_col} are given, the
+dimensions of the table \code{(length(b_row) * i,
+    length(b_col) * j)}); if \code{ival} is supplied, \code{M} and
+\code{b_val} in \code{...} are discarded.
+\item \code{preestimation(ival)} is called. Since R objects are not
+modified in place, a matrix (or data frame) with the dimensions of
+\code{ival} returned by \code{preestimation()} replaces \code{ival}
+(and is checked again); any other return value is ignored.
+\item The known cells of \code{ival} (row-major, i.e. in the order of
+\code{as.vector(t(ival))}) become the model rows: \code{M} is the
+corresponding row subset of the identity matrix and \code{b_val}
+their values. If all cells are missing, no model rows are passed.
+\item \code{ibounds} is evaluated after \code{preestimation()}, so that
+the hook can create or modify the object passed as \code{ibounds} in
+the calling environment, e.g. with \code{<<-}. If it is not
+\code{NULL}, \code{bounds} in \code{...} is discarded; if it is a
+function, it is called as \code{ibounds(ival)}, and its return value
+is used as the bounds (\code{NULL} leaves the cells unbounded).
+\item \code{rtmpinv::tmpinv(bounds = ibounds, M = M, b_val = b_val,
+    ...)} is solved.
+\item \code{postestimation(model)} is called with the CLSP object of the
+full model, or \code{postestimation(model[[i]], i)} for each block
+\code{i} (1-based) of the reduced model (the block fits of the last
+sweep).
+\item \code{data} is built: \code{ival} with its missing cells filled
+from \code{x} (\code{update = TRUE}), or \code{x}.
+}
+
+\strong{Known cells.} The known cells of \code{ival} are least-squares
+rows like the totals: they are reproduced exactly only if they are
+consistent with the totals and the bounds (and no direction needed to
+reproduce them is discarded by the cutoff \code{rcond}). To impose a
+known value exactly, fix the cell through its bounds (low = high), e.g.
+with a function \code{ibounds}.
+
+\strong{Fitted table and completed data.} \code{x} is the fitted table:
+every cell comes from the fit, including the observed cells of
+\code{ival}. \code{data} (with \code{update = TRUE}) is \code{ival} with
+only its missing cells filled from \code{x}, so that the observed cells
+keep their observed values. A simulation in which \code{data} recovers
+the true table does not show that the totals, the known cells and the
+bounds identify the table.
+
+Version 3.0.0 of \pkg{rtmpinvi} implements the methodology of version
+5.0.0 of the Python package \pkg{pytmpinvi} (and of \pkg{pytmpinv} and
+\pkg{pyclsp} 5.0.0 through \pkg{rtmpinv} and \pkg{rclsp} 3.0.0).
+}
+\section{Limitations}{
+
+TMPinvi inherits the limitations of rtmpinv and rclsp:
+\itemize{
+\item \strong{Soft totals and known values.} The totals, the known cells
+of \code{ival} and the rows of \code{zero_diagonal = TRUE} are
+least-squares rows: in an inconsistent system, they are traded off
+against each other. Individual rows may still be met exactly. Exact
+restrictions are available only as bounds (non-negativity, upper
+limits, fixed cells via low = high, \code{zero_diagonal = "exact"}).
+A hard-constraint mode is not implemented in CLSP, and \code{S} with
+signed slacks makes a total an inequality only on its feasible side.
+\item \strong{Reduced model.} With \code{r = 1}, the sweeps of a reduced
+model converge toward a least-squares fit of the full problem only if
+every block keeps the nonzero singular directions needed for its
+least-squares update (as with the default cutoff, which removes only
+numerically negligible singular values). The fit reached is not
+necessarily the minimum-norm (Step 2) solution of the full model, so
+that the estimate differs from the full-model estimate when the
+least-squares solution is not unique. The convergence is linear and
+can be slow (one CLSP fit per block and sweep); a sweep limit reached
+issues a warning. \code{M} (i.e. the known cells of \code{ival}) must
+select cells; \code{r > 1} (with more than one block), \code{S} and
+grouped totals (\code{i}, \code{j > 1}) are not supported;
+\code{result$model} holds the block fits of the last sweep only.
+\item \strong{Blockwise rank cutoffs.} \code{rcond} is applied to the
+singular values of each block separately, not of the full design, so
+that the result depends on the partition into blocks.
+\item \strong{Units.} The stopping threshold of the sweeps is relative
+to the largest cell, but the number of sweeps of a reduced model can
+still change with the units of the table; for
+\eqn{0 < \alpha < 1}, the Elastic Net estimate of Step 2 depends on
+the units (in the full model as well).
+\item \strong{Symmetrization after the fit.} \code{symmetric = TRUE}
+averages the estimate with its transpose after the fit: asymmetric
+bounds can then be violated (the cells are set to
+\code{replace_value}), and known cells are preserved only if their
+mirror cells are known with the same values.
+\item \strong{Step 2 needs active bounds.} Without bounds (and signed
+slacks), Step 2 returns the Step 1 estimate for every \eqn{\alpha}.
+\item \strong{Heuristic diagnostics.} The t-tests, the sensitivity bands
+and the correlogram of rclsp (\code{rclsp::ttest()},
+\code{rclsp::corr()}, the bands in \code{summary()}) are heuristic
+diagnostics without statistical coverage (see the rclsp
+documentation).
+\item \strong{Hooks are not sandboxed.} \code{preestimation()}, a
+function \code{ibounds} and \code{postestimation()} run arbitrary
+user code, e.g. assignments with \code{<<-} in the calling
+environment.
+\item \strong{Dense matrices.} All matrices are dense, and the number of
+unknowns is \eqn{m p}: the canonical matrix of a full model has
+\eqn{(m + p + k) \times m p} entries, and rclsp computes its SVD and
+stores an \eqn{m p \times m p} projector \code{Z}. A 40 x 40 table
+takes about 2 s in the full model; much larger tables require the
+reduced model or another method. In an external stress test (peak
+process memory, one run each), the full model exceeded 1 GB from a
+64 x 64 table on, while the reduced model completed 128 x 128 in
+about 200 MB.
+}
+}
+
 \examples{
-\donttest{
-  RNGkind("L'Ecuyer-CMRG")
-  set.seed(123456789)
+# Reproducibility
+set.seed(123456789)
 
-  iso2 <- c("CN", "DE", "JP", "NL", "US")
-  T    <- 10L
-  year <- (as.integer(format(Sys.Date(), "\%Y")) - T) + seq_len(T)
-  m    <- length(iso2)
+iso2 <- c("CN", "DE", "JP", "NL", "US")
+T    <- 10
+year <- 2016:(2016 + T - 1)
+m    <- length(iso2)
 
-  df <- expand.grid(year = year, iso2 = iso2, KEEP.OUT.ATTRS = FALSE)
-  df <- df[order(df$year, df$iso2), ]
+# Construct panel-like data frame
+df <- expand.grid(iso2 = iso2, year = year, stringsAsFactors = FALSE)[, 2:1]
 
-  ex_cols <- paste0("EX_", iso2)
-  df[ex_cols] <- NA_real_
-  df$EX <- NA_real_
-  df$IM <- NA_real_
+ex_cols     <- paste0("EX_", iso2)
+df[ex_cols] <- NA_real_
+df$EX       <- NA_real_
+df$IM       <- NA_real_
 
-  X_true <- vector("list", length(year))
-  names(X_true) <- as.character(year)
+X_true <- list()
 
-  for (t in seq_along(year)) {
-    scale <- 1000 * (1.05^(t - 1L))
-    X <- matrix(runif(m * m, 0, scale), m, m)
-    diag(X) <- 0
-    X_true[[t]] <- X
+# Generate true transaction matrices and incomplete observations
+for (t in seq_along(year)) {
+  scale <- 1000 * 1.05^(t - 1)
 
-    rows <- ((t - 1L) * m + 1L):((t - 1L) * m + m)
-    df$EX[rows] <- rowSums(X)
-    df$IM[rows] <- colSums(X)
+  X       <- matrix(runif(m * m, 0, scale), m, m)
+  diag(X) <- 0
 
-    miss <- matrix(runif(m * m) > 0.5, m, m)
-    X[miss] <- NA_real_
-    df[rows, ex_cols] <- X
-  }
+  X_true[[t]] <- X
 
-  cv <- qnorm(0.975)
+  rows        <- df$year == year[t]
+  df$EX[rows] <- rowSums(X)
+  df$IM[rows] <- colSums(X)
 
-  for (nm in ex_cols) {
-    fit <- lm(df[[nm]] ~ year * iso2, data = df, na.action = na.exclude)
-    pr  <- predict(fit, df, se.fit = TRUE)
-    ub  <- pr$fit + cv * pr$se.fit
-    ub[ub < 0] <- NA_real_
-    df[[paste0("_", nm, "_lb")]] <- 0
-    df[[paste0("_", nm, "_ub")]] <- ub
-  }
+  X_obs <- X
+  X_obs[matrix(runif(m * m), m, m) > 0.5] <- NA
 
-  make_bounds <- function(lb, ub)
-    Map(function(a, b) c(a, b), lb, ub)
-
-  df_out <- df
-
-  for (step in 1:2) {
-    for (y in year) {
-      idx  <- df_out$year == y
-      d    <- df_out[idx, ]
-      ival <- as.matrix(d[ex_cols])
-
-      lb <- as.vector(t(as.matrix(d[paste0("_EX_", iso2, "_lb")])))
-      ub <- as.vector(t(as.matrix(d[paste0("_EX_", iso2, "_ub")])))
-
-      fit <- tmpinvi(
-        ival = ival,
-        ibounds = make_bounds(lb, ub),
-        b_row = d$EX,
-        b_col = d$IM,
-        alpha = 1.0,
-        update = TRUE
-      )
-
-      df_out[idx, ex_cols] <- fit$data
-    }
-  }
-
-  drop_cols <- grep("^_EX_.*_(lb|ub)$", names(df_out), value = TRUE)
-  df_out[drop_cols] <- NULL
-  df_out
+  df[rows, ex_cols] <- X_obs
 }
+
+# Construct upper bounds using linear models
+cv <- qnorm(0.975)
+
+for (nm in ex_cols) {
+  fit <- lm(df[[nm]] ~ year * iso2, data = df, na.action = na.exclude)
+  pr  <- predict(fit, df, se.fit = TRUE)
+
+  ub  <- pr$fit + cv * pr$se.fit
+  ub[ub < 0] <- NA  # NA: no upper bound
+
+  df[[paste0("_", nm, "_lb")]] <- 0
+  df[[paste0("_", nm, "_ub")]] <- ub
+}
+
+df_out <- df
+
+lb_cols <- paste0("_EX_", iso2, "_lb")
+ub_cols <- paste0("_EX_", iso2, "_ub")
+
+# Iterative completion/refinement
+fits <- list()
+
+for (step in 1:2) {
+  for (y in year) {
+    idx <- df_out$year == y
+    d   <- df_out[idx, ]
+
+    ival <- as.matrix(d[ex_cols])
+
+    lb <- as.vector(t(as.matrix(d[lb_cols])))  # row-major
+    ub <- as.vector(t(as.matrix(d[ub_cols])))
+
+    fit <- tmpinvi(
+      ival           = ival,
+      ibounds        = cbind(lb, ub),  # (m * m) x 2, NA = unbounded
+      b_row          = d$EX,
+      b_col          = d$IM,
+      zero_diagonal  = "exact",        # x_kk = 0 via bounds
+      alpha          = 1,
+      update         = TRUE,
+      postestimation = function(model)
+        fits[[paste(step, y)]] <<- list(step1 = model$status$step1,
+                                        rho = model$rho)
+    )
+
+    df_out[idx, ex_cols] <- fit$data
+  }
+}
+
+# Drop temporary bound columns
+df_out[grep("^_EX_.*_(lb|ub)$", names(df_out), value = TRUE)] <- NULL
+
+# results
+last <- df_out[df_out$year == year[T], ]
+last[-(1:2)] <- round(last[-(1:2)], 1)
+print(last, row.names = FALSE)
+cat("missing cells left:", sum(is.na(df_out[ex_cols])), "\n")
+X_hat <- lapply(year, function(y)
+  as.matrix(df_out[df_out$year == y, ex_cols]))
+cat("max |row sums - EX|:", sprintf("\%.2e", max(mapply(function(A, B)
+    max(abs(rowSums(A) - rowSums(B))), X_hat, X_true))), "\n")
+cat("max |col sums - IM|:", sprintf("\%.2e", max(mapply(function(A, B)
+    max(abs(colSums(A) - colSums(B))), X_hat, X_true))), "\n")
+cat("min(X_hat):", min(unlist(X_hat)),
+    " max |diag(X_hat)|:", max(abs(unlist(lapply(X_hat, diag)))), "\n")
+cat("step 1 status:", unique(vapply(fits, `[[`, "", "step1")), "\n")
+for (step in 1:2)
+  cat(sprintf("rho, pass \%d: \%s\n", step, paste(sprintf("\%.1f",
+      vapply(year, function(y) fits[[paste(step, y)]]$rho, 0)),
+      collapse = " ")))
+
+x_true <- unlist(lapply(X_true, function(X) as.vector(t(X))))
+x_hat  <- unlist(lapply(X_hat,  function(X) as.vector(t(X))))
+cat(sprintf("R2_user_defined: \%.4f\n",
+            1 - sum((x_true - x_hat)^2) / sum((x_true - mean(x_true))^2)))
+
+# AP (TM) 4 x 5 table with known row and column sums, known cells (ival)
+# and x >= 0
+
+set.seed(9)
+
+# sample (dataset)
+m      <- 4; p <- 5                                   # dimensions (m x p)
+X_true <- round(matrix(runif(m * p, 0, 10), m, p), 1) # non-negative X_true
+X_true[matrix(runif(m * p), m, p) < 0.4] <- 0         # empty cells
+ival   <- X_true                                      # prior information
+ival[matrix(runif(m * p), m, p) < 0.6] <- NA          # missing cells (NA)
+
+# model
+result <- tmpinvi(
+  ival    = ival,                     # known cells -> M, b_val
+  ibounds = c(0, NA),                 # x >= 0, enforced exactly
+  b_row   = rowSums(X_true), b_col = colSums(X_true),
+  update  = TRUE                      # fill the missing cells
+)
+# the same model without bounds
+x_free <- tmpinvi(ival = ival, b_row = rowSums(X_true),
+                  b_col = colSums(X_true))$x
+
+# results
+cat("true X:\n"); print(X_true)
+cat("ival:\n");   print(ival)
+cat("result$data (ival with the missing cells filled):\n")
+print(round(result$data, 4))
+known <- !is.na(ival)
+cat("known cells:", sum(known), " model rows:",
+    nrow(result$model$A) - result$model$C_idx[1],
+    " cells at 0 in Step 1:", sum(result$model$fixed), "\n")
+cat("min(X_hat)             :", min(result$x), "\n")
+cat("min(X_hat), unbounded  :", round(min(x_free), 4), "\n")
+cat("max |X_hat - X_true|   :",
+    sprintf("\%.2e", max(abs(result$data - X_true))), "\n")
+cat("max |known - ival|     :",
+    sprintf("\%.2e", max(abs(result$x[known] - ival[known]))), "\n")
+cat("max |row sums - b_row| :", sprintf("\%.2e",
+    max(abs(rowSums(result$data) - rowSums(X_true)))), "\n")
+cat("max |col sums - b_col| :", sprintf("\%.2e",
+    max(abs(colSums(result$data) - colSums(X_true)))), "\n")
+cat("status:", result$model$status$step1, "/", result$model$status$final,
+    sprintf("rho = \%.2e, replaced = \%d\n", result$model$rho,
+            sum(result$replaced)))
+
+# AP (TM) 4 x 4 table with known totals and a noisy prior for the first
+# row (ival): static, programmatic and callable bounds (ibounds)
+
+set.seed(3)
+
+# sample (dataset)
+m      <- 4; p <- 4                                     # dimensions (m x p)
+X_true <- round(matrix(runif(m * p, 1, 9), m, p), 1)    # positive X_true
+ival   <- matrix(NA_real_, m, p)
+ival[1, ] <- round(X_true[1, ] * runif(p, 0.7, 1.3), 1) # noisy prior, row 1
+b_row  <- rowSums(X_true)                               # row sums
+b_col  <- colSums(X_true)                               # column sums
+known  <- !is.na(ival)
+cat("first row: true =", X_true[1, ], " prior =", ival[1, ], " b_row[1] =",
+    round(b_row[1], 1), " sum(prior) =", round(sum(ival[1, ]), 1), "\n")
+
+report <- function(label, result) {
+  cat(sprintf("\%s: rho = \%.4f, fixed = \%d\n", label, result$model$rho,
+              sum(result$model$fixed)))
+  cat("    first row:", round(result$x[1, ], 4),
+      "  row sums - b_row:", round(rowSums(result$x) - b_row, 4), "\n")
+}
+
+# (a) static bounds: an (m * p) x 2 matrix, NA = unbounded side
+lohi  <- cbind(rep(0, m * p), NA)
+res_a <- tmpinvi(ival = ival, ibounds = lohi, b_row = b_row, b_col = b_col)
+report("(a) static, x >= 0             ", res_a)
+
+# (b) programmatic bounds: an object created by preestimation(ival);
+#     ibounds is evaluated after preestimation() (lazy evaluation)
+bounds <- NULL
+build_bounds <- function(ival)
+  bounds <<- lapply(as.vector(t(ival)), function(v)  # prior +- 1\%
+    if (is.na(v)) c(0, NA) else c(0.99 * v, 1.01 * v))
+res_b <- tmpinvi(ival = ival, ibounds = bounds, preestimation = build_bounds,
+                 b_row = b_row, b_col = b_col)
+report("(b) list, prior +- 1\%          ", res_b)
+
+# (c) callable bounds: ibounds(ival) is called after preestimation()
+res_c <- tmpinvi(ival = ival,
+                 ibounds = function(v) lapply(as.vector(t(v)), function(x)
+                   if (is.na(x)) c(0, NA) else c(x, x)),  # prior cells fixed
+                 b_row = b_row, b_col = b_col)
+report("(c) callable, prior cells fixed", res_c)
+cat("    prior cells reproduced exactly:",
+    all(res_c$x[known] == ival[known]), "\n")
+
+# Three 5 x 5 tables with incomplete prior information (ival), estimated in
+# a loop: the hooks log the share of missing cells and the outcome of each
+# CLSP fit
+
+set.seed(42)
+log <- list()
+
+# called as preestimation(ival)
+pre <- function(ival)
+  log[[length(log) + 1]] <<- list(missing = mean(is.na(ival)))
+
+# called as postestimation(model)
+post <- function(model)
+  log[[length(log)]] <<- c(log[[length(log)]], list(
+    step1 = model$status$step1, final = model$status$final,
+    solver = model$status$solver, rho = model$rho,
+    residual = model$residual, fixed = sum(model$fixed)))
+
+for (t in 0:2) {
+  X_true <- matrix(runif(25, 0, 5), 5, 5) * (matrix(runif(25), 5, 5) > 0.3)
+  ival   <- ifelse(matrix(runif(25), 5, 5) < 0.4, X_true, NA)
+  result <- tmpinvi(ival = ival, ibounds = c(0, NA), preestimation = pre,
+                    postestimation = post, update = TRUE,
+                    b_row = rowSums(X_true),
+                    # inconsistent for t > 0
+                    b_col = colSums(X_true) * (1 + 0.02 * t))
+}
+
+for (t in seq_along(log)) {
+  e <- log[[t]]
+  cat(sprintf(paste0("t = \%d: missing = \%.2f, step1 = \%s, ",
+                     "final = \%s (\%s), rho = \%.4f, residual = \%.4f, ",
+                     "fixed = \%d\n"), t - 1,
+              e$missing, e$step1, e$final, e$solver, e$rho, e$residual,
+              e$fixed))
+}
+print(summary(result))
+
+# AP (TM) 3 x 3 symmetric table with an asymmetric cell-specific bound and
+# a known cell: replace_value, replaced and update
+
+X_true     <- matrix(c(0, 2, 1,
+                       2, 0, 3,
+                       1, 3, 0), 3, byrow = TRUE)
+ival       <- matrix(NA_real_, 3, 3)
+ival[2, 1] <- 2                        # a known cell (x_21)
+lohi       <- rep(list(c(0, NA)), 9)   # x >= 0
+lohi[[2]]  <- c(0, 0.1)                # x_12 <= 0.1, but not x_21
+for (replace_value in list(NA_real_, NULL)) {
+  result <- tmpinvi(ival = ival, ibounds = lohi, update = TRUE,
+                    symmetric = TRUE, replace_value = replace_value,
+                    b_row = rowSums(X_true), b_col = colSums(X_true))
+  rc     <- which(result$replaced, arr.ind = TRUE)  # replaced cells
+  rc     <- rc[order(rc[, 1], rc[, 2]), , drop = FALSE]
+  cat("replace_value =", deparse(replace_value), ": replaced cells =",
+      if (nrow(rc)) sprintf("(\%d, \%d)", rc[, 1], rc[, 2]) else "none", "\n")
+  cat("result$x:\n");    print(round(result$x, 4))
+  cat("result$data:\n"); print(round(result$data, 4))
+}
+cat("CLSP estimate before the symmetrization (x_12 <= 0.1 holds):\n")
+print(round(result$model$x, 4))
+
+# AP (TM) 12 x 12 trade matrix with a zero diagonal and 30\% of known cells
+# (ival), estimated as reduced models of (7, 7), i.e. 2 x 2 blocks of
+# 6 x 6 cells
+
+set.seed(123456789)
+
+# sample (dataset)
+m      <- 12; p <- 12                                       # dimensions
+X_true <- abs(matrix(rnorm(m * p), m, p)) * (1 - diag(m))   # zero diagonal
+# 30\% known cells
+ival   <- ifelse(matrix(runif(m * p), m, p) < 0.3, X_true, NA)
+
+# model
+blocks <- list()
+result <- tmpinvi(
+  ival = ival, ibounds = c(0, NA), update = TRUE,
+  postestimation = function(model, i)        # called for each block i
+    blocks[[i]] <<- list(dim = dim(model$x), step1 = model$status$step1,
+                         residual = model$residual),
+  b_row = rowSums(X_true), b_col = colSums(X_true),
+  zero_diagonal = "exact",                   # x_kk = 0 via bounds
+  reduced = c(7, 7)                          # reduced models of (7, 7)
+)
+
+# results
+for (i in seq_along(blocks))                 # last sweep
+  cat(sprintf("block \%d: dim = (\%d, \%d), step1 = \%s, residual = \%.1e\n", i,
+              blocks[[i]]$dim[1], blocks[[i]]$dim[2], blocks[[i]]$step1,
+              blocks[[i]]$residual))
+known <- !is.na(ival)
+cat("full:", result$full, " sweeps:", result$sweeps, "\n")
+cat("min(X_hat) =", min(result$x), " max |diag(X_hat)| =",
+    max(abs(diag(result$x))), "\n")
+cat("max |known - ival|:",
+    sprintf("\%.2e", max(abs(result$x[known] - ival[known]))), "\n")
+cat("max |row sums - b_row|:",
+    sprintf("\%.1e", max(abs(rowSums(result$x) - rowSums(X_true)))), "\n")
+s1 <- summary(result, i = 1)
+cat("summary(result, i = 1): n_fixed =", s1$n_fixed, ", rank =", s1$rank,
+    "\n")
+
+full <- tmpinvi(ival = ival, ibounds = c(0, NA), zero_diagonal = "exact",
+                b_row = rowSums(X_true), b_col = colSums(X_true))
+cat("full model: max |row sums - b_row| =",
+    sprintf("\%.1e", max(abs(rowSums(full$x) - rowSums(X_true)))), "\n")
+cat("max |X_hat - X_full|:",
+    sprintf("\%.4f", max(abs(result$x - full$x))), "\n")
+
+}
+\references{
+Bolotov, I. (2025). CLSP: Linear Algebra Foundations of a Modular
+Two-Step Convex Optimization-Based Estimator for Ill-Posed Problems.
+\emph{Mathematics}, \emph{13}(21), 3476. \doi{10.3390/math13213476}
 }
 \seealso{
-\link[rtmpinv]{tmpinv}
+\link[rtmpinv]{tmpinv}, \link[rclsp]{clsp},
+\code{\link{tmpinviError}}
 }
