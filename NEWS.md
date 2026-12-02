@@ -7,6 +7,11 @@
   `data` keeps the observed values, which may lie above their caps; R²
   refers to all cells; the reduced model supports `r` = 1 only with more
   than one block (from TMPinv 5.0.1 and its ports).
+* Documentation: the sweeps of the reduced model converge toward a
+  least-squares fit of the full problem if every block keeps the nonzero
+  singular directions needed for its least-squares update (as with the
+  default cutoff); with a cutoff `rcond`, applied to each block, the fit
+  depends on the partition `reduced`. Found in a second external review.
 
 # rtmpinvi 3.0.0
 
