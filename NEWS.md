@@ -1,3 +1,13 @@
+# rtmpinvi (development version)
+
+## Fixed
+* Documentation of the trade panel (Example 1): the upper bounds are
+  normal-approximation confidence limits of a mean (illustrative caps); the
+  fitted tables of the two passes are compared cell by cell; the returned
+  `data` keeps the observed values, which may lie above their caps; R²
+  refers to all cells; the reduced model supports `r` = 1 only with more
+  than one block (from TMPinv 5.0.1 and its ports).
+
 # rtmpinvi 3.0.0
 
 Version 3.0.0 implements the methodology of pytmpinvi 5.0.0 (the Python
