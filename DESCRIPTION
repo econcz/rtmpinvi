@@ -1,7 +1,7 @@
 Package: rtmpinvi
 Type: Package
 Title: Interactive Tabular Matrix Problems via Pseudoinverse Estimation
-Version: 3.0.0
+Version: 3.1.0
 Authors@R: 
     c(
         person("Ilya", "Bolotov", email = "ilya.bolotov@vse.cz",
@@ -30,12 +30,12 @@ Language: en-US
 Depends: 
     R (>= 4.3)
 Imports: 
-    rtmpinv (>= 3.0.0)
+    rtmpinv (>= 3.1.0)
 Suggests: 
-    rclsp (>= 3.0.0),
+    rclsp (>= 3.1.0),
     testthat (>= 3.1.7)
 Config/testthat/edition: 3
 URL: https://github.com/econcz/rtmpinvi
 BugReports: https://github.com/econcz/rtmpinvi/issues
 Roxygen: list(markdown = TRUE)
-Config/roxygen2/version: 8.0.0
+Config/roxygen2/version: 8.1.0

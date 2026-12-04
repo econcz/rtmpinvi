@@ -1,6 +1,6 @@
 # Ancillary functions of the test suite (references computed with base R,
 # rtmpinv's tmpinv() and rclsp's clsp() only, ported from
-# tests/test_tmpinvi.py of pytmpinvi 5.0.0)
+# tests/test_tmpinvi.py of pytmpinvi 5.1.0)
 TOL     <- 1e-8                                        # numerical tolerance
 X_AP    <- matrix(c(.50, .25,  .25,                    # known AP case
                     .25, 4.75, 5.0,
@@ -53,6 +53,17 @@ tmp <- rtmpinv::tmpinv                                 # the reference
     !startsWith(as.character(model$status$final), "fallback")
 
 BVLS <- get(".bvls", envir=asNamespace("rclsp"))       # the original .bvls()
+
+.reduced <- function(...) {
+  # tmpinvi(...) and the messages of its "Reduced model" warnings (all
+  # warnings are muffled)
+  msg <- character(0)
+  res <- withCallingHandlers(tmpinvi(...), warning=function(w) {
+    msg <<- c(msg, conditionMessage(w))
+    invokeRestart("muffleWarning")
+  })
+  list(res=res, warn=msg[startsWith(msg, "Reduced model")])
+}
 
 .step1_fails <- function(fail) {
   # a wrapper of rclsp's internal .bvls() reporting non-convergence if fail()

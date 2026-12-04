@@ -1,13 +1,14 @@
-# Regression and acceptance tests for rtmpinvi 3.0.0, ported from
-# tests/test_tmpinvi.py of pytmpinvi 5.0.0 (21 tests). The references are
-# computed with base R, rtmpinv's tmpinv() and rclsp's clsp() only (see
-# helper-tmpinvi.R).
+# Regression and acceptance tests for rtmpinvi 3.1.0, ported from
+# tests/test_tmpinvi.py of pytmpinvi 5.1.0. The references are computed with
+# base R, rtmpinv's tmpinv() and rclsp's clsp() only (see helper-tmpinvi.R).
 
 # 0. Package under test
-test_that("the package under test has version 3.0.0", {
-  expect_identical(as.character(utils::packageVersion("rtmpinvi")), "3.0.0")
+test_that("the package under test has version 3.1.0", {
+  expect_identical(as.character(utils::packageVersion("rtmpinvi")), "3.1.0")
   expect_identical(utils::packageVersion("rtmpinv")$major, 3L)
   expect_identical(utils::packageVersion("rclsp")$major,   3L)
+  expect_true(utils::packageVersion("rtmpinv") >= "3.1.0")
+  expect_true(utils::packageVersion("rclsp")   >= "3.1.0")
 })
 
 # 1. Prior cell information (ival)
@@ -321,6 +322,19 @@ test_that("the result object (internal constructor)", {
   res    <- rtmpinvi:::.tmpinvi.result(result, NULL)
   expect_true(res$replaced[1, 1])
   expect_identical(sum(res$replaced), 1L)
+  # converged and check (pytmpinvi 5.1.0): NULL if tmpinv() returns none
+  expect_null(res$converged)
+  expect_null(res$check)
+  result <- c(result, list(sweeps=3L, converged=FALSE,
+                           check=list(change=0.5, residual=NaN)))
+  result$full  <- FALSE
+  result$model <- list()
+  res    <- rtmpinvi:::.tmpinvi.result(result, NULL)
+  expect_false(res$converged)
+  expect_identical(res$check, list(change=0.5, residual=NaN))
+  expect_output(print(res), "3 sweeps, not converged>", fixed=TRUE)
+  res$converged <- TRUE
+  expect_output(print(res), "3 sweeps>", fixed=TRUE)
 })
 
 # 5. Reduced model and summary()
@@ -360,9 +374,13 @@ test_that("a known diagonal cell and its soft zero row are both fitted", {
   ival[1, 1] <- 3
   ref        <- matrix(c(1.2, 1.1, 1.1, 0.6), 2L, byrow=TRUE)
   for (kw in list(list(), list(reduced=c(3, 3)))) {
-    res <- do.call(tmpinvi, c(list(ival=ival, b_row=c(2, 2), b_col=c(2, 2),
-                                   zero_diagonal=TRUE), kw))
-    expect_true(.close(res$x, ref, 1e-8))
+    out <- do.call(.reduced, c(list(ival=ival, b_row=c(2, 2), b_col=c(2, 2),
+                                    zero_diagonal=TRUE), kw))
+    expect_true(.close(out$res$x, ref, 1e-8))
+    # the known value and the soft zero row are unmet, while the totals
+    # agree: the check of the reduced model warns (pytmpinvi 5.1.0)
+    expect_length(out$warn, length(kw))
+    if (length(kw)) expect_match(out$warn, "unmet")
   }
 })
 
@@ -371,9 +389,13 @@ test_that("repeated rows of M reach a one-block reduced model", {
              b_val=c(3, 0))
   for (r in c(1L, 3L)) {
     full <- do.call(tmpinvi, c(kw, r=r))
-    res  <- do.call(tmpinvi, c(kw, r=r, list(reduced=c(3, 3))))
+    out  <- do.call(.reduced, c(kw, r=r, list(reduced=c(3, 3))))
+    res  <- out$res
     expect_true(.close(res$x, full$x, 1e-8))
     expect_lt(abs(res$model[[1]]$rho - full$model$rho), 1e-10)
+    # the repeated rows conflict, while the totals agree (pytmpinvi 5.1.0)
+    expect_length(out$warn, 1L)
+    expect_match(out$warn, "unmet")
   }
 })
 
@@ -555,6 +577,24 @@ test_that("totals shape, factors, huge groups and zero_diagonal", {
                "Dimensions of ival and the table", class="tmpinviError")
 })
 
+test_that("the dimensions of ival are checked for totals of any shape", {
+  # pytmpinvi 5.0.1: totals given as one-row or one-column arrays were
+  # counted by their rows, so that a 1 x 4 ival passed the check for a
+  # 2 x 2 table; length() counts the entries of such a matrix (no change
+  # in R)
+  ival <- matrix(c(NA, 0.5, NA, NA), 1L)
+  for (tot in list(list(c(1, 2), c(1.5, 1.5)),
+                   list(matrix(c(1, 2), 1L), matrix(c(1.5, 1.5), 1L)),
+                   list(matrix(c(1, 2), 2L), matrix(c(1.5, 1.5), 2L)))) {
+    expect_error(tmpinvi(ival=ival, b_row=tot[[1L]], b_col=tot[[2L]],
+                         bounds=c(0, NA)),
+                 "Dimensions of ival", class="tmpinviError")
+    ok <- tmpinvi(ival=matrix(ival, 2L, byrow=TRUE), b_row=tot[[1L]],
+                  b_col=tot[[2L]], bounds=c(0, NA))
+    expect_true(.close(ok$x, matrix(c(0.5, 0.5, 1, 1), 2L, byrow=TRUE)))
+  }
+})
+
 test_that("NULL tolerance, no slack columns and dates", {
   # through rtmpinv: tolerance = NULL gave an NA replacement mask, and
   # print() signaled "missing value where TRUE/FALSE needed"; an S with 0
@@ -625,4 +665,106 @@ test_that("bounded Ridge works with the supported CVXR stack", {
                alpha=1)
   expect_identical(m$model$status$final, "optimal")
   expect_equal(as.numeric(m$x), c(.1, .9, .9, 1.1), tolerance=1e-8)
+})
+
+# 7. Stopping rule and check of the reduced model (pytmpinvi 5.1.0, from an
+#    external review of 5.0.1)
+test_that("reduced model: the sweeps stop for cells of mixed scales", {
+  # diag(1e8, 1, 1, 1), every diagonal cell known: the sweeps stopped (at
+  # tolerance * max|x|) far from the fit on the unit diagonal, without a
+  # warning
+  X      <- diag(c(1e8, 1, 1, 1))
+  ival   <- ifelse(diag(4L) > 0, X, NA_real_)
+  sweeps <- integer(0L)
+  for (ib in list(c(0, NA), c(0, 2e8))) {
+    out <- .reduced(ival=ival, ibounds=ib, update=TRUE, b_row=rowSums(X),
+                    b_col=colSums(X), reduced=c(3, 3))
+    res <- out$res
+    expect_true(all(abs(diag(res$x) - diag(X)) <= 1e-6 * diag(X)))
+    expect_length(out$warn, 0L)
+    expect_true(isTRUE(res$converged))
+    expect_true(isTRUE(res$check$change <= 1 && res$check$residual <= 1))
+    expect_true(.close(res$data, X, 1e-6))
+    sweeps <- c(sweeps, res$sweeps)
+  }
+  res <- tmpinvi(ival=ival, b_row=rowSums(X), b_col=colSums(X))
+  expect_null(res$converged)                           # full model
+  expect_null(res$check)
+  # the same sweeps in units of 1e-9 and 1e6; above 1.3e154, the squared
+  # norm of the totals overflows (pytmpinv: one sweep, 25% off)
+  for (u in c(1e-9, 1e6, 1e160)) {
+    out <- .reduced(ival=ival * u, ibounds=c(0, NA), b_row=rowSums(X) * u,
+                    b_col=colSums(X) * u, reduced=c(3, 3))
+    expect_length(out$warn, 0L)
+    expect_true(isTRUE(out$res$converged) && out$res$sweeps > 1L)
+    expect_true(all(abs(diag(out$res$x) - diag(X) * u) <=
+                    1e-6 * diag(X) * u))
+    if (u != 1e160) expect_identical(out$res$sweeps, sweeps[1L])
+  }
+})
+
+test_that("reduced model: a zero table and zero rows", {
+  out <- .reduced(b_row=numeric(4L), b_col=numeric(4L), ibounds=c(0, NA),
+                  reduced=c(3, 3))
+  expect_identical(out$res$sweeps, 1L)
+  expect_true(isTRUE(out$res$converged))
+  expect_length(out$warn, 0L)
+  expect_equal(out$res$check, list(change=0, residual=0), tolerance=0)
+  expect_true(all(out$res$x == 0))
+  # a zero row and column (cells >= 0): a false warning on 6 of 20
+  # consistent tables (pytmpinv)
+  set.seed(5004)
+  mp  <- sample(7:9, 2L, replace=TRUE)
+  X   <- matrix(runif(mp[1L] * mp[2L], 0, 10), mp[1L], mp[2L])
+  X[1:3, 1:3] <- 0
+  X[sample(4:mp[1L], 1L), ] <- 0
+  X[, sample(4:mp[2L], 1L)] <- 0
+  out <- .reduced(ival=.ival_na(X, 0.9, 5), b_row=rowSums(X),
+                  b_col=colSums(X), ibounds=c(0, NA), reduced=c(4, 4))
+  expect_length(out$warn, 0L)
+  expect_true(isTRUE(out$res$converged))
+  expect_lte(out$res$check$residual, 1)
+  expect_lt(sum(out$res$x[rowSums(X) == 0, ]), 1e-11)
+  expect_true(.close(rowSums(out$res$x), rowSums(X), 1e-8))
+})
+
+test_that("reduced model: the check policy and replaced cells", {
+  # totals that disagree: no warning, settled (converged)
+  set.seed(13011)
+  mp    <- sample(6:9, 2L, replace=TRUE)
+  X     <- matrix(runif(mp[1L] * mp[2L], 0, 10), mp[1L], mp[2L])
+  ival  <- .ival_na(X, 0.85, 1)
+  kw    <- list(ival=ival, b_row=rowSums(X), ibounds=c(0, NA),
+                b_col=colSums(X) * (1 + 1e-3 * rnorm(mp[2L])))
+  out   <- do.call(.reduced, c(kw, list(reduced=c(4, 4))))
+  expect_length(out$warn, 0L)
+  expect_true(isTRUE(out$res$converged))
+  expect_gt(out$res$check$residual, 1)
+  known <- !is.na(ival)
+  fit   <- function(x) c(rowSums(x), colSums(x), x[known])
+  expect_true(.close(fit(out$res$x), fit(do.call(tmpinvi, kw)$x), 1e-6))
+  # a known value that conflicts with totals that agree: warned
+  ival  <- matrix(NA_real_, 3L, 3L)
+  ival[1, 1] <- 3
+  out   <- .reduced(ival=ival, b_row=rep(2, 3L), b_col=rep(2, 3L),
+                    ibounds=c(0, NA), reduced=c(3, 3))
+  expect_true(isTRUE(out$res$converged))
+  expect_length(out$warn, 1L)
+  expect_match(out$warn, "unmet")
+  expect_gt(out$res$check$residual, 1)
+  # a block fit that did not converge in the last sweep: its cells are
+  # replaced and the result is not converged (copied from tmpinv())
+  X     <- .table(14, 8, 8)
+  env   <- new.env()
+  env$calls <- 0L
+  local_mocked_bindings(.bvls=.step1_fails(function() {
+                          env$calls <- env$calls + 1L
+                          env$calls %% 4L == 2L
+                        }), .package="rclsp")
+  res   <- .reduced(ival=.ival_na(X, 0.8, 15), b_row=rowSums(X),
+                    b_col=colSums(X), ibounds=c(0, NA), reduced=c(5, 5))$res
+  expect_true(any(res$replaced))
+  expect_false(res$converged)
+  expect_true(is.nan(res$check$residual))
+  expect_lte(res$check$change, 1)
 })

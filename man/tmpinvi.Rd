@@ -103,6 +103,17 @@ missing entries replaced by the fitted values of \code{x} if
 \code{FALSE} if none).}
 \item{\code{sweeps}}{Number of block sweeps in the reduced model
 (\code{NULL} in the full model).}
+\item{\code{converged}}{Reduced model: \code{TRUE} if the sweeps met
+their stopping rule within \code{sweep_limit}, every block fit of the
+last sweep converged and no cell was replaced (\code{NULL} in the full
+model), copied from the result of \code{tmpinv()}. The totals and the
+known values are not part of it (see \code{check}).}
+\item{\code{check}}{Reduced model: a list with \code{change}, the
+stopping criterion of the last sweep, and \code{residual}, the largest
+residual of a total or known value of \code{x}, each in units of its
+tolerance (at most 1: settled, met; \code{NaN} if a cell was
+replaced); \code{NULL} in the full model. Copied from the result of
+\code{tmpinv()}.}
 \item{\code{result}}{The fitted object of class \code{"tmpinv"}.}
 \item{\code{call}}{The matched call.}
 }
@@ -167,9 +178,20 @@ keep their observed values. A simulation in which \code{data} recovers
 the true table does not show that the totals, the known cells and the
 bounds identify the table.
 
-Version 3.0.0 of \pkg{rtmpinvi} implements the methodology of version
-5.0.0 of the Python package \pkg{pytmpinvi} (and of \pkg{pytmpinv} and
-\pkg{pyclsp} 5.0.0 through \pkg{rtmpinv} and \pkg{rclsp} 3.0.0).
+\strong{Reduced model.} As in \code{rtmpinv::tmpinv()}, the sweeps of a
+reduced model (\code{reduced}, \code{sweep_limit}) stop when the change
+of every cell is within \code{tolerance} of its own scale plus a rounding
+floor (times q/(1 - q) while they contract slowly by a factor q), with a
+warning at \code{sweep_limit} (default 100). The known values of
+\code{ival} and the totals are then checked (\code{check}): a warning is
+issued if one is unmet while the row and column totals agree (known
+values or bounds that conflict with the totals, or sweeps that stopped
+far from the fit); totals that disagree are fitted by least squares
+without a warning.
+
+Version 3.1.0 of \pkg{rtmpinvi} implements the methodology of version
+5.1.0 of the Python package \pkg{pytmpinvi} (and of \pkg{pytmpinv} and
+\pkg{pyclsp} 5.1.0 through \pkg{rtmpinv} and \pkg{rclsp} 3.1.0).
 }
 \section{Limitations}{
 
@@ -191,17 +213,20 @@ numerically negligible singular values). The fit reached is not
 necessarily the minimum-norm (Step 2) solution of the full model, so
 that the estimate differs from the full-model estimate when the
 least-squares solution is not unique. The convergence is linear and
-can be slow (one CLSP fit per block and sweep); a sweep limit reached
-issues a warning. \code{M} (i.e. the known cells of \code{ival}) must
-select cells; \code{r > 1} (with more than one block), \code{S} and
-grouped totals (\code{i}, \code{j > 1}) are not supported;
-\code{result$model} holds the block fits of the last sweep only.
+can be slow (one CLSP fit per block and sweep): the stopping rule
+allows for a slow contraction, a sweep limit reached issues a
+warning, and a total or known cell left unmet although the totals
+agree issues another (\code{check}). \code{M} (i.e. the known cells
+of \code{ival}) must select cells; \code{r > 1} (with more than one
+block), \code{S} and grouped totals (\code{i}, \code{j > 1}) are not
+supported; \code{result$model} holds the block fits of the last sweep
+only.
 \item \strong{Blockwise rank cutoffs.} \code{rcond} is applied to the
 singular values of each block separately, not of the full design, so
 that the result depends on the partition into blocks.
-\item \strong{Units.} The stopping threshold of the sweeps is relative
-to the largest cell, but the number of sweeps of a reduced model can
-still change with the units of the table; for
+\item \strong{Units.} The tolerances of the sweeps scale with the
+cells, the totals and the known values, so that the units of the
+table hardly change the number of sweeps of a reduced model; for
 \eqn{0 < \alpha < 1}, the Elastic Net estimate of Step 2 depends on
 the units (in the full model as well).
 \item \strong{Symmetrization after the fit.} \code{symmetric = TRUE}
@@ -233,6 +258,11 @@ about 200 MB.
 }
 
 \examples{
+# Panel of ten 5 x 5 export matrices with a zero diagonal, about half
+# of whose cells are observed, completed year by year from the exports
+# (row totals), the imports (column totals), the observed cells and
+# regression-based upper bounds, in two passes
+
 # Reproducibility
 set.seed(123456789)
 
@@ -241,7 +271,7 @@ T    <- 10
 year <- 2016:(2016 + T - 1)
 m    <- length(iso2)
 
-# Construct panel-like data frame
+# Panel-like data frame: one row per year and exporter
 df <- expand.grid(iso2 = iso2, year = year, stringsAsFactors = FALSE)[, 2:1]
 
 ex_cols     <- paste0("EX_", iso2)
@@ -251,7 +281,7 @@ df$IM       <- NA_real_
 
 X_true <- list()
 
-# Generate true transaction matrices and incomplete observations
+# True transaction matrices (zero diagonal) and incomplete observations
 for (t in seq_along(year)) {
   scale <- 1000 * 1.05^(t - 1)
 
@@ -270,7 +300,8 @@ for (t in seq_along(year)) {
   df[rows, ex_cols] <- X_obs
 }
 
-# Construct upper bounds using linear models
+# Upper bounds: fitted mean + 1.95996 standard errors of a linear model by
+# country and year
 cv <- qnorm(0.975)
 
 for (nm in ex_cols) {
@@ -284,26 +315,25 @@ for (nm in ex_cols) {
   df[[paste0("_", nm, "_ub")]] <- ub
 }
 
-df_out <- df
-
 lb_cols <- paste0("_EX_", iso2, "_lb")
 ub_cols <- paste0("_EX_", iso2, "_ub")
 
-# Iterative completion/refinement
-fits <- list()
+# Two passes of completion: pass 1 fills the missing cells, pass 2 refits the
+# completed tables
+df_out <- df
+fits   <- list()
+x_fit  <- list()
 
 for (step in 1:2) {
   for (y in year) {
     idx <- df_out$year == y
     d   <- df_out[idx, ]
 
-    ival <- as.matrix(d[ex_cols])
-
-    lb <- as.vector(t(as.matrix(d[lb_cols])))  # row-major
-    ub <- as.vector(t(as.matrix(d[ub_cols])))
+    lb  <- as.vector(t(as.matrix(d[lb_cols])))  # row-major
+    ub  <- as.vector(t(as.matrix(d[ub_cols])))
 
     fit <- tmpinvi(
-      ival           = ival,
+      ival           = as.matrix(d[ex_cols]),
       ibounds        = cbind(lb, ub),  # (m * m) x 2, NA = unbounded
       b_row          = d$EX,
       b_col          = d$IM,
@@ -315,36 +345,52 @@ for (step in 1:2) {
                                         rho = model$rho)
     )
 
-    df_out[idx, ex_cols] <- fit$data
+    x_fit[[paste(step, y)]] <- fit$x      # fitted table
+    df_out[idx, ex_cols]    <- fit$data   # completed data
   }
 }
 
-# Drop temporary bound columns
-df_out[grep("^_EX_.*_(lb|ub)$", names(df_out), value = TRUE)] <- NULL
+# results: fitted x (pass 2) and completed data vs. the true tables
+tab   <- function(d, y) as.matrix(d[d$year == y, ex_cols])
+Xf    <- lapply(year, function(y) x_fit[[paste(2, y)]])
+Xd    <- lapply(year, function(y) tab(df_out, y))
+miss  <- lapply(year, function(y) is.na(tab(df, y)))  # initially missing
+off   <- lapply(miss, function(k) k & diag(m) == 0)   # ... off-diagonal
+cells <- lapply(miss, function(k) k | TRUE)           # all cells
 
-# results
-last <- df_out[df_out$year == year[T], ]
-last[-(1:2)] <- round(last[-(1:2)], 1)
-print(last, row.names = FALSE)
-cat("missing cells left:", sum(is.na(df_out[ex_cols])), "\n")
-X_hat <- lapply(year, function(y)
-  as.matrix(df_out[df_out$year == y, ex_cols]))
-cat("max |row sums - EX|:", sprintf("\%.2e", max(mapply(function(A, B)
-    max(abs(rowSums(A) - rowSums(B))), X_hat, X_true))), "\n")
-cat("max |col sums - IM|:", sprintf("\%.2e", max(mapply(function(A, B)
-    max(abs(colSums(A) - colSums(B))), X_hat, X_true))), "\n")
-cat("min(X_hat):", min(unlist(X_hat)),
-    " max |diag(X_hat)|:", max(abs(unlist(lapply(X_hat, diag)))), "\n")
+sums  <- function(X, f) max(mapply(function(A, B) max(abs(f(A) - f(B))),
+                                   X, X_true))
+r2    <- function(X, mask) {
+  e <- unlist(Map(`[`, X, mask))
+  v <- unlist(Map(`[`, X_true, mask))
+  1 - sum((v - e)^2) / sum((v - mean(v))^2)
+}
+
+cat("missing cells left in the completed data:", sum(is.na(unlist(Xd))),
+    "\n")
+for (name in c("fitted x", "completed data")) {
+  X <- if (name == "fitted x") Xf else Xd
+  cat(sprintf("\%s: max |row sums - EX| = \%.2e, max |col sums - IM| = \%.2e\n",
+              name, sums(X, rowSums), sums(X, colSums)))
+}
+cat("fitted x: min =", min(unlist(Xf)), " max |diagonal| =",
+    max(abs(unlist(lapply(Xf, diag)))), "\n")
 cat("step 1 status:", unique(vapply(fits, `[[`, "", "step1")), "\n")
-for (step in 1:2)
-  cat(sprintf("rho, pass \%d: \%s\n", step, paste(sprintf("\%.1f",
-      vapply(year, function(y) fits[[paste(step, y)]]$rho, 0)),
-      collapse = " ")))
-
-x_true <- unlist(lapply(X_true, function(X) as.vector(t(X))))
-x_hat  <- unlist(lapply(X_hat,  function(X) as.vector(t(X))))
-cat(sprintf("R2_user_defined: \%.4f\n",
-            1 - sum((x_true - x_hat)^2) / sum((x_true - mean(x_true))^2)))
+cat("rho, pass 1:", sprintf("\%.1f", vapply(year, function(y)
+    fits[[paste(1, y)]]$rho, 0)), "\n")
+d12   <- vapply(year, function(y)
+  max(abs(x_fit[[paste(2, y)]] - x_fit[[paste(1, y)]])), 0)
+cat(sprintf("max |x pass 2 - x pass 1| over all cells: \%.1e\n", max(d12)))
+cat(sprintf("R2, all \%d cells, completed data vs. true: \%.4f\n",
+            sum(unlist(cells)), r2(Xd, cells)))
+cat(sprintf("R2, all \%d cells, fitted x vs. true: \%.4f\n",
+            sum(unlist(cells)), r2(Xf, cells)))
+cat(sprintf(paste0("R2, \%d initially missing cells, completed data ",
+                   "(= fitted x) vs. true: \%.4f\n"),
+            sum(unlist(miss)), r2(Xd, miss)))
+cat(sprintf(paste0("R2, \%d initially missing off-diagonal cells, ",
+                   "completed data vs. true: \%.4f\n"),
+            sum(unlist(off)), r2(Xd, off)))
 
 # AP (TM) 4 x 5 table with known row and column sums, known cells (ival)
 # and x >= 0

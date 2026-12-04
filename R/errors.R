@@ -69,9 +69,12 @@
 #' \itemize{
 #'   \item \strong{Bounds length ... does not match number of variables
 #'     .... / bounds must be NULL, a (low, high) pair, or a sequence of
-#'     (low, high) pairs. / bounds must satisfy low <= high.} Malformed
-#'     \code{ibounds} (or return value of a function \code{ibounds}): the
-#'     number of pairs must be 1 or \eqn{m p}.
+#'     (low, high) pairs. / bounds must satisfy low <= high. / bounds must
+#'     be real, not complex.} Malformed \code{ibounds} (or return value of a
+#'     function \code{ibounds}): the number of pairs must be 1 or
+#'     \eqn{m p}. Through rtmpinv 3.1.0, a complex side (also in a list or
+#'     a data frame) signals the last message (one of the others before,
+#'     e.g. a length mismatch for \code{list(0, 2+7i)}).
 #'   \item \strong{zero_diagonal must be TRUE, FALSE or "exact". /
 #'     zero_diagonal = "exact" requires bounds that admit 0 on the
 #'     diagonal.} Invalid \code{zero_diagonal}, or bounds of a diagonal cell
@@ -130,9 +133,17 @@
 #'   \item \strong{User-provided S is ignored in the reduced model.}
 #'     \code{S} together with \code{reduced}.
 #'   \item \strong{Reduced model: the block sweeps did not converge in ...
-#'     sweeps (...); increase sweep_limit.} The last table is returned; it
-#'     may not reproduce the totals. Increase \code{sweep_limit} or use
-#'     larger blocks.
+#'     sweeps (largest change of a cell ... times its tolerance...); increase
+#'     sweep_limit.} The last table is returned (\code{converged}
+#'     \code{FALSE}); it may not reproduce the totals. Increase
+#'     \code{sweep_limit} or use larger blocks.
+#'   \item \strong{Reduced model: after ... sweeps, a total or known value
+#'     of the table is unmet by ... times its tolerance, although the row
+#'     and column totals agree (...); compare with the full model.} Known
+#'     cells of \code{ival} or bounds that conflict with the totals, or
+#'     sweeps that stopped far from the fit (\code{check}). Compare with the
+#'     full model (\code{reduced = NULL}), whose least-squares fit shows
+#'     whether the data conflict.
 #'   \item \strong{Bounded least-squares active set did not converge (...);
 #'     using CVXR BVLS.} The result is a verified bounded least-squares
 #'     solution (\code{status$step1} = \code{"bvls fallback"}); usually
@@ -165,4 +176,3 @@ NULL
   structure(class=c("tmpinviError", "error", "condition"),
             list(message=full, call=NULL, code=code))
 }
-# an extra line to even the total number

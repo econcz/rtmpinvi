@@ -1,3 +1,81 @@
+# rtmpinvi 3.1.0
+
+Version 3.1.0 implements the methodology of pytmpinvi 5.1.0 (the Python
+implementation of TMPinvi) and, through rtmpinv 3.1.0 and rclsp 3.1.0, of
+pytmpinv 5.1.0 and pyclsp 5.1.0. It also includes the documentation fixes
+of pytmpinvi 5.0.1, which were published on GitHub after rtmpinvi 3.0.0 as
+the development version and never released in a numbered version of
+rtmpinvi.
+
+The preparation of version 3.1.0 — code changes, tests and documentation —
+was assisted by Claude (Anthropic), an AI assistant.
+
+## Added
+* Elements `converged` and `check` of the result (pytmpinvi 5.1.0),
+  copied from the result of `rtmpinv::tmpinv()`: in the reduced model,
+  `converged` is `TRUE` if the sweeps met their stopping rule within
+  `sweep_limit`, every block fit of the last sweep converged and no cell
+  was replaced, and `check` is `list(change, residual)`, the stopping
+  criterion of the last sweep and the largest residual of a total or known
+  value of `x`, each in units of its tolerance (at most 1: settled, met;
+  `NaN` if a cell was replaced); both are `NULL` in the full model (and
+  with an rtmpinv that does not return them). `print()` adds "not
+  converged" to its header if `converged` is `FALSE`.
+
+## Changed
+* Requires rtmpinv >= 3.1.0 (Imports) and rclsp >= 3.1.0 (Suggests): see
+  their NEWS for componentwise tolerances, connected blocks and range-safe
+  norms; estimates of tables whose cells or totals differ widely in scale
+  can change.
+* Documentation: the stopping rule and the check of the reduced model
+  (`?tmpinvi`, details and limitations; README: The Estimator,
+  `sweep_limit`, `tolerance`, Value, Example 6, Warnings and Limitations),
+  the new warning "Reduced model: after ... sweeps, a total or known value
+  of the table is unmet ..." and the error "bounds must be real, not
+  complex." of rtmpinv 3.1.0 (`?tmpinviError`, README); the limitation
+  *Units* now says that the tolerances of the sweeps scale with the cells,
+  the totals and the known values.
+* Documentation: the trade panel (README Example 1 and the example of
+  `?tmpinvi`) is structured as in pytmpinvi 5.0.1: it reports the fitted
+  table (`x`) and the completed data (`data`) separately, compares the
+  tables of the two passes cell by cell and computes R² over all cells,
+  over the initially missing cells and over the initially missing
+  off-diagonal cells; the README explains the bounds, the fit and the
+  accuracy.
+* Tests: the version test, a test of the dimension check of `ival` for
+  totals given as vectors, one-row and one-column matrices (pytmpinvi
+  5.0.1; R needed no change, since `length()` counts the entries of such a
+  matrix) and the tests of the stopping rule and the check of the reduced
+  model and of the result elements `converged` and `check` (pytmpinvi
+  5.1.0).
+
+## Fixed
+* Through rtmpinv 3.1.0, the sweeps of the reduced model stop when the
+  change of every cell is within `tolerance` of its own scale (plus a
+  rounding floor; times q/(1 - q) while they contract slowly by a factor
+  q), instead of `tolerance` * max|x|, which stopped small cells next to
+  large ones far from the fit without a warning (a 4 x 4 table
+  diag(1e8, 1, 1, 1) with its diagonal known and `reduced = c(3, 3)`
+  stopped after 22 sweeps at 0 to 0.22 instead of 1 on the unit
+  diagonal, and is now met to 2e-9 after 27 sweeps; README Example 6 takes
+  7 sweeps instead of 35); a total or known value left unmet while the row
+  and column totals agree issues a warning. Found in an external review.
+* Through rtmpinv 3.1.0, a complex side in `ibounds` (also in a list or a
+  data frame) signals the `tmpinvError` "bounds must be real, not
+  complex." (one of the other bound messages before). Found in an external
+  review.
+* Documentation of the trade panel (Example 1): the upper bounds are
+  normal-approximation confidence limits of a mean (illustrative caps); the
+  fitted tables of the two passes are compared cell by cell; the returned
+  `data` keeps the observed values, which may lie above their caps; R²
+  refers to all cells; the reduced model supports `r` = 1 only with more
+  than one block (from TMPinv 5.0.1 and its ports).
+* Documentation: the sweeps of the reduced model converge toward a
+  least-squares fit of the full problem if every block keeps the nonzero
+  singular directions needed for its least-squares update (as with the
+  default cutoff); with a cutoff `rcond`, applied to each block, the fit
+  depends on the partition `reduced`. Found in a second external review.
+
 # rtmpinvi 3.0.0
 
 Version 3.0.0 implements the methodology of pytmpinvi 5.0.0 (the Python
@@ -193,17 +271,6 @@ was assisted by Claude (Anthropic), an AI assistant.
   current S7 1.0.0, in which `CVXR::Variable()` fails and every second step
   fell back to zhat; rclsp now requires CVXR >= 1.9.3 (README updated, a
   regression test checks a bounded Ridge fit). Found in an external review.
-* Documentation of the trade panel (Example 1): the upper bounds are
-  normal-approximation confidence limits of a mean (illustrative caps); the
-  fitted tables of the two passes are compared cell by cell; the returned
-  `data` keeps the observed values, which may lie above their caps; R²
-  refers to all cells; the reduced model supports `r` = 1 only with more
-  than one block (from TMPinv 5.0.1 and its ports).
-* Documentation: the sweeps of the reduced model converge toward a
-  least-squares fit of the full problem if every block keeps the nonzero
-  singular directions needed for its least-squares update (as with the
-  default cutoff); with a cutoff `rcond`, applied to each block, the fit
-  depends on the partition `reduced`. Found in a second external review.
 
 ## Removed
 * The unused `print.summary.tmpinvi()` method (`summary()` returns a
