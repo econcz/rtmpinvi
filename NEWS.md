@@ -48,6 +48,14 @@ was assisted by Claude (Anthropic), an AI assistant.
   matrix) and the tests of the stopping rule and the check of the reduced
   model and of the result elements `converged` and `check` (pytmpinvi
   5.1.0).
+* Documentation for the CRAN submission: the trade panel of the example of
+  `?tmpinvi` runs inside `\donttest{}` (the other examples, which do not use
+  its objects, still run in checks), and its number of years is named
+  `n_years` instead of `T` (also in README Example 1); the Description field
+  of DESCRIPTION cites the CLSP article in the form
+  `Bolotov (2025) <doi:...>`; three passages of `?tmpinvi` (an item of
+  Details, the list of arguments in `...` and a limitation) are reworded or
+  reordered so that they fit the page of the PDF manual.
 
 ## Fixed
 * Through rtmpinv 3.1.0, the sweeps of the reduced model stop when the

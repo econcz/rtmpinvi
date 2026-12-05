@@ -20,8 +20,8 @@ tmpinvi(
 \code{\link[rclsp]{clsp}}, e.g. \code{b_row}, \code{b_col}, \code{S},
 \code{i}, \code{j}, \code{zero_diagonal} (\code{TRUE}, \code{FALSE} or
 \code{"exact"}), \code{reduced}, \code{sweep_limit}, \code{symmetric},
-\code{replace_value}, \code{tolerance}, \code{iteration_limit},
-\code{cond_tolerance}, \code{slack_sign}, \code{r}, \code{Z},
+\code{replace_value}, \code{tolerance}, \code{r}, \code{Z},
+\code{iteration_limit}, \code{cond_tolerance}, \code{slack_sign},
 \code{rcond}, \code{final}, \code{alpha}, \code{scale} and \pkg{CVXR}
 solver arguments. All arguments of \code{tmpinvi()} must be named;
 \code{...} comes first in the signature, so that \code{i}, \code{j} or
@@ -156,8 +156,8 @@ is used as the bounds (\code{NULL} leaves the cells unbounded).
 \item \code{rtmpinv::tmpinv(bounds = ibounds, M = M, b_val = b_val,
     ...)} is solved.
 \item \code{postestimation(model)} is called with the CLSP object of the
-full model, or \code{postestimation(model[[i]], i)} for each block
-\code{i} (1-based) of the reduced model (the block fits of the last
+full model, or, for each block \code{i} (1-based) of the reduced model,
+\code{postestimation(model[[i]], i)} (the block fits of the last
 sweep).
 \item \code{data} is built: \code{ival} with its missing cells filled
 from \code{x} (\code{update = TRUE}), or \code{x}.
@@ -236,9 +236,9 @@ bounds can then be violated (the cells are set to
 mirror cells are known with the same values.
 \item \strong{Step 2 needs active bounds.} Without bounds (and signed
 slacks), Step 2 returns the Step 1 estimate for every \eqn{\alpha}.
-\item \strong{Heuristic diagnostics.} The t-tests, the sensitivity bands
-and the correlogram of rclsp (\code{rclsp::ttest()},
-\code{rclsp::corr()}, the bands in \code{summary()}) are heuristic
+\item \strong{Heuristic diagnostics.} The t-tests
+(\code{rclsp::ttest()}), the correlogram (\code{rclsp::corr()}) and the
+sensitivity bands (in \code{summary()}) of rclsp are heuristic
 diagnostics without statistical coverage (see the rclsp
 documentation).
 \item \strong{Hooks are not sandboxed.} \code{preestimation()}, a
@@ -258,6 +258,7 @@ about 200 MB.
 }
 
 \examples{
+\donttest{
 # Panel of ten 5 x 5 export matrices with a zero diagonal, about half
 # of whose cells are observed, completed year by year from the exports
 # (row totals), the imports (column totals), the observed cells and
@@ -266,10 +267,10 @@ about 200 MB.
 # Reproducibility
 set.seed(123456789)
 
-iso2 <- c("CN", "DE", "JP", "NL", "US")
-T    <- 10
-year <- 2016:(2016 + T - 1)
-m    <- length(iso2)
+iso2    <- c("CN", "DE", "JP", "NL", "US")
+n_years <- 10
+year    <- 2016:(2016 + n_years - 1)
+m       <- length(iso2)
 
 # Panel-like data frame: one row per year and exporter
 df <- expand.grid(iso2 = iso2, year = year, stringsAsFactors = FALSE)[, 2:1]
@@ -391,6 +392,7 @@ cat(sprintf(paste0("R2, \%d initially missing cells, completed data ",
 cat(sprintf(paste0("R2, \%d initially missing off-diagonal cells, ",
                    "completed data vs. true: \%.4f\n"),
             sum(unlist(off)), r2(Xd, off)))
+}
 
 # AP (TM) 4 x 5 table with known row and column sums, known cells (ival)
 # and x >= 0

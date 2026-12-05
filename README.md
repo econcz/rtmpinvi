@@ -140,10 +140,10 @@ library(rtmpinvi)
 # Reproducibility
 set.seed(123456789)
 
-iso2 <- c("CN", "DE", "JP", "NL", "US")
-T    <- 10
-year <- 2016:(2016 + T - 1)
-m    <- length(iso2)
+iso2    <- c("CN", "DE", "JP", "NL", "US")
+n_years <- 10
+year    <- 2016:(2016 + n_years - 1)
+m       <- length(iso2)
 
 # Panel-like data frame: one row per year and exporter
 df <- expand.grid(iso2 = iso2, year = year, stringsAsFactors = FALSE)[, 2:1]
