@@ -1,3 +1,14 @@
+## Resubmission
+
+This resubmits the same tarball of 3.1.0. The incoming pre-tests of
+5 Dec 2026 (rtmpinvi_3.1.0_20261205_225126) reported on Debian only
+"Package required and available but unsuitable version: 'rtmpinv'": the
+package was submitted shortly after rtmpinv 3.1.0 was published, before it
+reached the Debian check machine. The Windows pre-test, which had rtmpinv
+3.1.0, passed with only the NOTE on the possibly misspelled word "Bolotov",
+a false positive: it is the author's surname in the reference in
+Description.
+
 ## Submission
 
 This is a major update of rtmpinvi (3.1.0; the version on CRAN is 2.0.0,
